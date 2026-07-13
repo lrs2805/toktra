@@ -16,7 +16,17 @@ import { formatDuration, formatTimestamp, formatTokens } from "@/lib/utils";
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const userId = (await getAuthUserId()) ?? "local";
+  const userId = await getAuthUserId();
+  if (!userId) {
+    return (
+      <p className="text-muted-foreground">
+        Sign in required.{" "}
+        <Link href="/login" className="underline">
+          Go to login
+        </Link>
+      </p>
+    );
+  }
   const sessions = await listSessions(userId);
 
   return (

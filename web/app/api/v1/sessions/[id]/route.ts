@@ -14,9 +14,6 @@ export async function GET(
   }
 
   const steps = await getSessionSteps(params.id, userId);
-  if (steps.length === 0) {
-    return NextResponse.json({ error: "Session not found" }, { status: 404 });
-  }
 
   return NextResponse.json({
     session_id: params.id,

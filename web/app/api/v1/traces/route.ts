@@ -1,18 +1,23 @@
 import { NextResponse } from "next/server";
-import { TraceBatchSchema } from "@toktra/shared";
+import { TraceBatchSchema, sendLoopWebhook } from "@toktra/shared";
 import {
   insertSteps,
   resolveUserFromApiKey,
   getUserSettings,
 } from "@/lib/db";
-import { sseHub, sendLoopWebhook } from "@/lib/sse-hub";
+import { sseHub } from "@/lib/sse-hub";
+
+export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   const apiKey = request.headers.get("X-Toktra-Key") ?? "";
   const userId = await resolveUserFromApiKey(apiKey);
 
   if (!userId) {
-    return NextResponse.json({ error: "Invalid API key" }, { status: 401 });
+    return NextResponse.json(
+      { error: "Missing or invalid API key. Set X-Toktra-Key header." },
+      { status: 401 },
+    );
   }
 
   let body: unknown;
@@ -30,18 +35,34 @@ export async function POST(request: Request) {
     );
   }
 
-  await insertSteps(userId, parsed.data.steps);
+  const steps = parsed.data.steps.map((step) => ({
+    ...step,
+    agent_id: step.agent_id ?? "unknown",
+  }));
+
+  await insertSteps(userId, steps);
 
   const settings = await getUserSettings(userId);
-  for (const step of parsed.data.steps) {
-    sseHub.publish(step.session_id, { ...step, user_id: userId });
-    if (step.status === "loop" && settings.webhookUrl) {
-      await sendLoopWebhook(settings.webhookUrl, step);
-    }
-  }
+  const alerted = new Set<string>();
+
+  // Fire-and-forget side effects so ingest latency stays low
+  void Promise.all(
+    steps.map(async (step) => {
+      sseHub.publish(step.session_id, { ...step, user_id: userId });
+      if (step.status === "loop" && settings.webhookUrl) {
+        const key = `${step.session_id}:${step.action_hash}`;
+        if (alerted.has(key)) return;
+        alerted.add(key);
+        const result = await sendLoopWebhook(settings.webhookUrl, step);
+        if (!result.ok) {
+          console.error(`Webhook failed: ${result.error}`);
+        }
+      }
+    }),
+  );
 
   return NextResponse.json({
     ok: true,
-    count: parsed.data.steps.length,
+    count: steps.length,
   });
 }

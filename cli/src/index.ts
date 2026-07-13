@@ -3,25 +3,32 @@ import { Command } from "commander";
 import { runInit } from "./commands/init.js";
 import { runTrace } from "./commands/trace.js";
 
-const program = new Command();
+async function main() {
+  const program = new Command();
 
-program
-  .name("toktra")
-  .description("Toktra — AI agent observability CLI")
-  .version("0.1.0");
+  program
+    .name("toktra")
+    .description("Toktra — AI agent observability CLI")
+    .version("0.1.0");
 
-program
-  .command("init")
-  .description("Create .toktra/config.json and initialize local SQLite")
-  .action(() => {
-    runInit();
-  });
+  program
+    .command("init")
+    .description("Create .toktra/config.json and initialize local SQLite")
+    .action(() => {
+      runInit();
+    });
 
-program
-  .command("trace")
-  .description("Read JSON step events from stdin and trace them")
-  .action(async () => {
-    await runTrace();
-  });
+  program
+    .command("trace")
+    .description("Read JSON step events from stdin and trace them")
+    .action(async () => {
+      await runTrace();
+    });
 
-program.parse();
+  await program.parseAsync(process.argv);
+}
+
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : err);
+  process.exit(1);
+});

@@ -16,17 +16,37 @@ export default function SessionDetailPage({
 }) {
   const [steps, setSteps] = useState<StepEvent[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [live, setLive] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     fetch(`/api/v1/sessions/${params.id}`)
-      .then((r) => r.json())
-      .then((data) => {
+      .then(async (r) => {
+        if (r.status === 401) {
+          setError("Unauthorized — please sign in.");
+          setLoading(false);
+          return;
+        }
+        if (r.status === 404) {
+          // Empty session is OK for live tail — start with no steps
+          setSteps([]);
+          setLoading(false);
+          return;
+        }
+        if (!r.ok) {
+          setError("Failed to load session");
+          setLoading(false);
+          return;
+        }
+        const data = await r.json();
         setSteps(data.steps ?? []);
         setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch(() => {
+        setError("Failed to load session");
+        setLoading(false);
+      });
   }, [params.id]);
 
   useEffect(() => {
@@ -63,6 +83,17 @@ export default function SessionDetailPage({
 
   if (loading) {
     return <p className="text-muted-foreground">Loading session…</p>;
+  }
+
+  if (error) {
+    return (
+      <div className="space-y-4">
+        <Button variant="ghost" size="sm" asChild>
+          <Link href="/">← Back</Link>
+        </Button>
+        <p className="text-destructive">{error}</p>
+      </div>
+    );
   }
 
   return (

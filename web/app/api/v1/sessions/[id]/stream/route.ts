@@ -14,10 +14,8 @@ export async function GET(
   }
 
   const sessionId = params.id;
+  // Allow live subscribe even when no steps yet (first step may arrive after connect)
   const existing = await getSessionSteps(sessionId, userId);
-  if (existing.length === 0) {
-    return new Response("Session not found", { status: 404 });
-  }
 
   const encoder = new TextEncoder();
   let unsubscribe: (() => void) | null = null;
@@ -58,7 +56,11 @@ export async function GET(
 
       request.signal.addEventListener("abort", () => {
         unsubscribe?.();
-        controller.close();
+        try {
+          controller.close();
+        } catch {
+          // already closed
+        }
       });
     },
     cancel() {

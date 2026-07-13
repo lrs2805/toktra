@@ -73,7 +73,10 @@ my-agent | toktra trace
 }
 ```
 
+`api_key` is **required** for API upload (`X-Toktra-Key`). Create keys in the dashboard Settings page (or use `TOKTRA_API_KEY` for local mode).
+
 Leave `api_endpoint` empty for 100% offline mode.
+
 
 ## API Endpoints
 

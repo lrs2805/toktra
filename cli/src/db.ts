@@ -1,3 +1,5 @@
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -22,27 +24,42 @@ CREATE TABLE IF NOT EXISTS steps (
   synced_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_steps_session ON steps(session_id);
+CREATE INDEX IF NOT EXISTS idx_steps_unsynced ON steps(synced_at);
 `;
 
 export class TraceDb {
   private db: Database.Database;
 
   constructor(dbPath = TRACES_DB_PATH) {
+    mkdirSync(dirname(dbPath), { recursive: true });
     this.db = new Database(dbPath);
+    this.db.pragma("journal_mode = WAL");
+    this.db.pragma("busy_timeout = 5000");
     this.db.exec(SCHEMA);
   }
 
   insertSteps(steps: StepEvent[]): void {
     const stmt = this.db.prepare(`
-      INSERT OR REPLACE INTO steps
+      INSERT INTO steps
         (agent_id, session_id, step_id, type, ts_start, duration_ms, tokens_in, tokens_out, action_hash, status, synced_at)
       VALUES
-        (@agent_id, @session_id, @step_id, @type, @ts_start, @duration_ms, @tokens_in, @tokens_out, @action_hash, @status, @synced_at)
+        (@agent_id, @session_id, @step_id, @type, @ts_start, @duration_ms, @tokens_in, @tokens_out, @action_hash, @status, NULL)
+      ON CONFLICT(step_id) DO UPDATE SET
+        agent_id = excluded.agent_id,
+        session_id = excluded.session_id,
+        type = excluded.type,
+        ts_start = excluded.ts_start,
+        duration_ms = excluded.duration_ms,
+        tokens_in = excluded.tokens_in,
+        tokens_out = excluded.tokens_out,
+        action_hash = excluded.action_hash,
+        status = excluded.status,
+        synced_at = NULL
     `);
 
     const insertMany = this.db.transaction((batch: StepEvent[]) => {
       for (const step of batch) {
-        stmt.run({ ...step, synced_at: null });
+        stmt.run(step);
       }
     });
 
@@ -59,6 +76,20 @@ export class TraceDb {
       }
     });
     updateMany(stepIds);
+  }
+
+  getUnsynced(limit = 500): StepEvent[] {
+    const rows = this.db
+      .prepare(
+        `SELECT agent_id, session_id, step_id, type, ts_start, duration_ms,
+                tokens_in, tokens_out, action_hash, status
+         FROM steps
+         WHERE synced_at IS NULL
+         ORDER BY ts_start ASC
+         LIMIT ?`,
+      )
+      .all(limit) as StepEvent[];
+    return rows;
   }
 
   close(): void {
