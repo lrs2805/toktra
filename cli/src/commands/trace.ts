@@ -17,17 +17,32 @@ function loadConfig(cwd = process.cwd()): ToktraConfig {
   if (!existsSync(configPath)) {
     return ToktraConfigSchema.parse({});
   }
-  const raw = JSON.parse(readFileSync(configPath, "utf-8"));
-  return ToktraConfigSchema.parse(raw);
+  try {
+    const raw = JSON.parse(readFileSync(configPath, "utf-8"));
+    return ToktraConfigSchema.parse(raw);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(`Invalid config at ${configPath}: ${message}`);
+  }
 }
 
-function parseLine(line: string): StepEvent | null {
+export function parseLine(
+  line: string,
+  defaultAgentId?: string,
+): StepEvent | null {
   const trimmed = line.trim();
   if (!trimmed) return null;
 
   try {
-    const parsed = JSON.parse(trimmed);
-    return StepEventSchema.parse(parsed);
+    const raw = JSON.parse(trimmed) as Record<string, unknown>;
+    if (!raw.agent_id && defaultAgentId) {
+      raw.agent_id = defaultAgentId;
+    }
+    const parsed = StepEventSchema.parse(raw);
+    return {
+      ...parsed,
+      agent_id: parsed.agent_id ?? defaultAgentId ?? "unknown",
+    };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`Invalid step event: ${message}`);
@@ -63,15 +78,32 @@ export async function runTrace(cwd = process.cwd()): Promise<void> {
     }
   });
 
+  // Replay unsynced steps from previous runs
+  if (config.api_endpoint && config.api_key) {
+    const pending = db.getUnsynced();
+    if (pending.length > 0) {
+      console.error(`Replaying ${pending.length} unsynced step(s)…`);
+      const synced = await uploadBatch(pending, config);
+      if (synced) {
+        db.markSynced(
+          pending.map((s) => s.step_id),
+          Date.now(),
+        );
+      }
+    }
+  }
+
   const rl = createInterface({ input: process.stdin, terminal: false });
 
-  rl.on("line", (line) => {
-    const step = parseLine(line);
-    if (!step) return;
+  const onSignal = () => {
+    rl.close();
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
 
-    if (!step.agent_id && config.agent_id) {
-      step.agent_id = config.agent_id;
-    }
+  rl.on("line", (line) => {
+    const step = parseLine(line, config.agent_id);
+    if (!step) return;
 
     const isLoop = loopDetector.add(step.session_id, step.action_hash);
     if (isLoop) {

@@ -1,15 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { StepEventSchema } from "@toktra/shared";
-
-function parseLine(line: string) {
-  const trimmed = line.trim();
-  if (!trimmed) return null;
-  try {
-    return StepEventSchema.parse(JSON.parse(trimmed));
-  } catch {
-    return null;
-  }
-}
+import { parseLine } from "../src/commands/trace.js";
 
 describe("trace parser", () => {
   it("parses valid JSON step event", () => {
@@ -29,6 +19,22 @@ describe("trace parser", () => {
     const result = parseLine(line);
     expect(result).not.toBeNull();
     expect(result?.step_id).toBe("step-1");
+  });
+
+  it("fills agent_id from default when missing", () => {
+    const line = JSON.stringify({
+      session_id: "session-1",
+      step_id: "step-1",
+      type: "tool_call",
+      ts_start: 1700000000000,
+      duration_ms: 500,
+      tokens_in: 100,
+      tokens_out: 50,
+      action_hash: "abc123",
+    });
+
+    const result = parseLine(line, "from-config");
+    expect(result?.agent_id).toBe("from-config");
   });
 
   it("returns null for invalid JSON", () => {

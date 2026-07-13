@@ -7,6 +7,8 @@ export class StepBuffer {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private readonly flushIntervalMs: number;
   private readonly onFlush: FlushHandler;
+  private flushChain: Promise<void> = Promise.resolve();
+  private flushing = false;
 
   constructor(onFlush: FlushHandler, flushIntervalMs = 500) {
     this.onFlush = onFlush;
@@ -21,6 +23,7 @@ export class StepBuffer {
   private scheduleFlush(): void {
     if (this.timer) return;
     this.timer = setTimeout(() => {
+      this.timer = null;
       void this.flush();
     }, this.flushIntervalMs);
   }
@@ -30,10 +33,23 @@ export class StepBuffer {
       clearTimeout(this.timer);
       this.timer = null;
     }
-    if (this.buffer.length === 0) return;
 
-    const batch = this.buffer.splice(0);
-    await this.onFlush(batch);
+    // Single-flight: serialize all flush work
+    this.flushChain = this.flushChain.then(() => this.flushOnce());
+    await this.flushChain;
+  }
+
+  private async flushOnce(): Promise<void> {
+    if (this.flushing) return;
+    this.flushing = true;
+    try {
+      while (this.buffer.length > 0) {
+        const batch = this.buffer.splice(0);
+        await this.onFlush(batch);
+      }
+    } finally {
+      this.flushing = false;
+    }
   }
 
   get pendingCount(): number {

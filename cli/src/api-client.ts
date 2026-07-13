@@ -1,5 +1,5 @@
 import type { StepEvent, ToktraConfig } from "@toktra/shared";
-import { TraceBatchSchema } from "@toktra/shared";
+import { TraceBatchSchema, sendLoopWebhook } from "@toktra/shared";
 
 export async function uploadBatch(
   steps: StepEvent[],
@@ -13,9 +13,11 @@ export async function uploadBatch(
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
-  if (config.api_key) {
-    headers["X-Toktra-Key"] = config.api_key;
+  if (!config.api_key) {
+    console.error("upload skipped: api_key missing in .toktra/config.json");
+    return false;
   }
+  headers["X-Toktra-Key"] = config.api_key;
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -27,8 +29,12 @@ export async function uploadBatch(
       if (response.ok) {
         return true;
       }
-    } catch {
-      // silent failure — data already in local SQLite
+      console.error(
+        `upload failed (attempt ${attempt + 1}): HTTP ${response.status}`,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(`upload failed (attempt ${attempt + 1}): ${message}`);
     }
     if (attempt === 0) {
       await new Promise((r) => setTimeout(r, 500));
@@ -42,33 +48,8 @@ export async function sendWebhookAlert(
   webhookUrl: string,
   step: StepEvent,
 ): Promise<void> {
-  if (!webhookUrl) return;
-
-  const payload = {
-    text: `🔄 Toktra loop detected`,
-    blocks: [
-      {
-        type: "section",
-        text: {
-          type: "mrkdwn",
-          text: [
-            `*Loop detected* in agent \`${step.agent_id}\``,
-            `Session: \`${step.session_id}\``,
-            `Step: \`${step.step_id}\``,
-            `Action hash: \`${step.action_hash}\``,
-          ].join("\n"),
-        },
-      },
-    ],
-  };
-
-  try {
-    await fetch(webhookUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-  } catch {
-    // silent failure
+  const result = await sendLoopWebhook(webhookUrl, step);
+  if (!result.ok) {
+    console.error(`webhook failed: ${result.error}`);
   }
 }

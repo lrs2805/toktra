@@ -11,7 +11,12 @@ class SseHub {
     }
     this.listeners.get(sessionId)!.add(listener);
     return () => {
-      this.listeners.get(sessionId)?.delete(listener);
+      const set = this.listeners.get(sessionId);
+      if (!set) return;
+      set.delete(listener);
+      if (set.size === 0) {
+        this.listeners.delete(sessionId);
+      }
     };
   }
 
@@ -26,34 +31,4 @@ class SseHub {
 
 export const sseHub = new SseHub();
 
-export async function sendLoopWebhook(
-  webhookUrl: string,
-  step: StepEvent,
-): Promise<void> {
-  if (!webhookUrl) return;
-
-  const payload = {
-    content: `🔄 **Toktra loop detected**`,
-    embeds: [
-      {
-        title: "Agent loop detected",
-        color: 0xff4444,
-        fields: [
-          { name: "Agent", value: step.agent_id, inline: true },
-          { name: "Session", value: step.session_id, inline: true },
-          { name: "Action", value: step.action_hash, inline: true },
-        ],
-      },
-    ],
-  };
-
-  try {
-    await fetch(webhookUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-  } catch {
-    // silent
-  }
-}
+export { sendLoopWebhook } from "@toktra/shared";

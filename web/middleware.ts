@@ -1,9 +1,12 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+const PUBLIC_API_PREFIXES = ["/api/v1/traces"];
+
 export async function middleware(request: NextRequest) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const path = request.nextUrl.pathname;
 
   if (!supabaseUrl || !supabaseKey) {
     return NextResponse.next();
@@ -39,12 +42,14 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const isAuthPage = request.nextUrl.pathname.startsWith("/login");
-  const isApiRoute = request.nextUrl.pathname.startsWith("/api/");
-  const isPublicApi =
-    isApiRoute && request.nextUrl.pathname.startsWith("/api/v1/traces");
+  const isAuthPage = path.startsWith("/login");
+  const isPublicApi = PUBLIC_API_PREFIXES.some((p) => path.startsWith(p));
+  const isAuthCallback = path.startsWith("/auth/");
 
-  if (!user && !isAuthPage && !isPublicApi && !isApiRoute) {
+  if (!user && !isAuthPage && !isPublicApi && !isAuthCallback) {
+    if (path.startsWith("/api/")) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
